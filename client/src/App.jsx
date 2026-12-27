@@ -65,21 +65,24 @@ function RealMatchBrowser() {
         return () => clearInterval(timer);
     }, []);
 
+    const selectedMatch = matches.find(m => m.slug === selected);
     useEffect(() => {
-        if (!selected) { setDetail(null); return; }
+        setDetail(null);
+        if (!selectedMatch?.providerKey || !selectedMatch?.providerKeyType) return;
         let cancelled = false;
+        const reference = `${selectedMatch.providerKeyType}:${selectedMatch.providerKey}`;
         const loadDetail = async () => {
             try {
-                const data = await call(`/api/provider/match/${encodeURIComponent(selected)}`);
+                const data = await call(`/api/provider/match/${encodeURIComponent(reference)}`);
                 if (!cancelled) { setDetail(data); setError(""); }
             } catch (e) { if (!cancelled) setError(e.message); }
         };
         loadDetail();
         const timer = setInterval(loadDetail, 30_000);
         return () => { cancelled = true; clearInterval(timer); };
-    }, [selected]);
+    }, [selected, selectedMatch?.providerKey, selectedMatch?.providerKeyType]);
 
-    const current = matches.find(m => m.slug === selected) || detail?.match;
+    const current = selectedMatch || detail?.match;
     const recentBalls = (detail?.balls || []).slice(-12).reverse();
     return <div>
         <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
@@ -89,13 +92,13 @@ function RealMatchBrowser() {
         {error && <div role="status" className="mb-4 rounded-xl border border-amber-400/20 bg-amber-400/10 text-amber-200 px-4 py-3 text-sm">{error}</div>}
         <section className="panel rounded-2xl p-4 mb-5">
             <div className="flex items-center justify-between gap-2 mb-3"><h2 className="font-bold">Available cricket matches</h2><span className="text-xs text-muted">{matches.length} found</span></div>
-            {loading && !matches.length ? <div className="empty">Loading matches from SportScore…</div> : matches.length ? <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">{matches.map(m => <button key={m.slug} onClick={() => setSelected(m.slug)} className={`text-left rounded-xl border p-3 transition ${selected === m.slug ? "border-lime bg-lime/10" : "border-white/10 bg-white/[.02] hover:bg-white/[.05]"}`}><div className="flex justify-between gap-2 text-[10px] text-muted uppercase"><span className="truncate">{m.competition}</span><span>{m.status}</span></div><div className="font-bold mt-2">{m.home} <span className="text-muted">vs</span> {m.away}</div><div className="flex justify-between gap-3 mt-2 text-sm"><span>{m.homeScore}</span><span>{m.awayScore}</span></div><div className="text-[10px] text-muted mt-2">{m.time ? new Date(m.time).toLocaleString() : "Time not provided"}</div></button>)}</div> : <div className="empty">No matches are currently listed. Try refreshing, or switch back to Demo mode.</div>}
+            {loading && !matches.length ? <div className="empty">Loading matches from SportScore…</div> : matches.length ? <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">{matches.map(m => <button key={m.slug} onClick={() => setSelected(m.slug)} className={`text-left rounded-xl border p-3 transition ${selected === m.slug ? "border-lime bg-lime/10" : "border-white/10 bg-white/[.02] hover:bg-white/[.05]"}`}><div className="flex justify-between gap-2 text-[10px] text-muted uppercase"><span className="truncate">{m.competition}</span><span>{m.status}</span></div><div className="font-bold mt-2">{m.home} <span className="text-muted">vs</span> {m.away}</div><div className="flex justify-between gap-3 mt-2 text-sm"><span>{m.homeScore}</span><span>{m.awayScore}</span></div><div className="text-[10px] text-muted mt-2">{m.time ? new Date(m.time).toLocaleString() : "Time not provided"}</div>{!m.providerKey && <div className="text-[10px] text-amber-300 mt-2">Score summary only · provider ID unavailable</div>}</button>)}</div> : <div className="empty">No matches are currently listed. Try refreshing, or switch back to Demo mode.</div>}
             <div className="text-[10px] text-muted mt-3">{updatedAt ? `Match list checked ${new Date(updatedAt).toLocaleTimeString()}.` : "Waiting for provider response."} Live match list refreshes approximately every 60 seconds.</div>
         </section>
         {current && <section className="score-hero rounded-3xl p-5 sm:p-8 mb-5">
             <div className="flex justify-between items-center text-xs text-muted"><span className="tracking-widest">{current.competition || "CRICKET"}</span><span className="pill"><span className="live-dot" /> {current.status || "MATCH"}</span></div>
             <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 sm:gap-8 py-7"><div><div className="text-lg sm:text-2xl font-black mt-2">{current.home}</div><div className="text-xs text-muted mt-2">{current.homeScore}</div></div><div className="text-center text-xs text-muted tracking-widest">VS</div><div className="text-right"><div className="text-lg sm:text-2xl font-black mt-2">{current.away}</div><div className="text-xs text-muted mt-2">{current.awayScore}</div></div></div>
-            <div className="border-t border-white/10 pt-4 text-sm text-muted">{current.venue ? `Venue: ${current.venue}` : "Official score snapshot from SportScore."} {detail?.ballByBallAvailable ? "Ball-by-ball commentary is available for this match." : "Detailed ball-by-ball commentary is not available for this match."}</div>
+            <div className="border-t border-white/10 pt-4 text-sm text-muted">{current.venue ? `Venue: ${current.venue}` : "Official score snapshot from SportScore."} {detail?.ballByBallAvailable ? "Ball-by-ball commentary is available for this match." : selectedMatch?.providerKey ? "Detailed ball-by-ball commentary is not available for this match." : "This list entry has no provider match ID/slug, so only its score summary can be shown."}</div>
         </section>}
         {current && <section className="panel rounded-2xl overflow-hidden"><div className="p-4 border-b border-white/10"><h2 className="font-bold">Actual ball-by-ball feed</h2><p className="text-xs text-muted">Provider data only — no simulated deliveries are added in Real Match mode.</p></div><div className="p-4">{recentBalls.length ? recentBalls.map(b => <div key={`${b.innings}-${b.seq}`} className="ball-row"><div className="ball-over">{b.over}.{b.ball}</div><div className="flex-1 min-w-0"><div className="text-sm font-semibold">{b.wicket ? <span className="text-rose-300">WICKET! </span> : null}{b.commentary || `${b.batter} · ${b.totalRuns} run(s)`}</div><div className="text-xs text-muted mt-1">{b.batter} · {b.bowler}</div></div><div className={`run-chip ${b.wicket ? "wicket" : b.totalRuns >= 4 ? "boundary" : ""}`}>{b.wicket ? "W" : b.totalRuns}</div></div>) : <div className="empty">No ball-by-ball events are supplied for this match yet. The score above remains the provider's actual score.</div>}</div></section>}
         <div className="text-xs text-muted mt-5">Real-match mode is read-only for score data. Predictions and demo chat are kept in Demo mode so fictional activity cannot be mixed with an official match feed. Data refreshes about every 30 seconds. <a href="https://sportscore.com/" target="_blank" rel="noreferrer" className="text-lime underline">Powered by SportScore</a>.</div>

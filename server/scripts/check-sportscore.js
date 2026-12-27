@@ -8,7 +8,11 @@ try {
   console.log(`Matches returned: ${live.matches.length}`);
   if (live.warning) console.log("Provider warning:", live.warning);
   for (const match of live.matches.slice(0, 10)) {
-    console.log(`- ${match.name} | ${match.status} | ${match.homeScore} - ${match.awayScore} | slug=${match.slug}`);
+    console.log(`- ${match.name} | ${match.status} | ${match.homeScore} - ${match.awayScore} | provider=${match.providerKeyType || "summary-only"}:${match.providerKey || "none"}`);
+  }
+  if (!live.matches.length) {
+    console.log("No rows were normalized. Endpoint sample keys (send these diagnostics if this repeats):");
+    for (const endpoint of live.endpointResults || []) console.log(`- ${endpoint.path}:`, endpoint.sampleKeys || []);
   }
   const firstMatch = live.matches.find(match => match.slug);
   if (firstMatch) {

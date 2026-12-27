@@ -56,3 +56,28 @@ test("normalizes current widget-style match envelopes", () => {
   assert.equal(result.name, "India vs Australia");
   assert.equal(result.status, "live");
 });
+
+test("keeps widget summary rows even when no provider id or slug is included", () => {
+  const result = normalizeFixture({
+    home: "India",
+    away: "Sri Lanka",
+    home_score: "191/8",
+    away_score: "161/7",
+    status: "finished",
+    competition: "T20 Series India vs Sri Lanka",
+    time: "2026-12-24T13:30:00+00:00"
+  });
+  assert.equal(result.home, "India");
+  assert.equal(result.away, "Sri Lanka");
+  assert.equal(result.homeScore, "191/8");
+  assert.equal(result.awayScore, "161/7");
+  assert.match(result.slug, /^local-/);
+  assert.equal(result.providerKey, null);
+});
+
+test("preserves provider id separately from the local UI key", () => {
+  const result = normalizeFixture({ id: "match-123", home: "India", away: "Australia" });
+  assert.equal(result.providerKey, "match-123");
+  assert.equal(result.providerKeyType, "id");
+  assert.match(result.slug, /^id-/);
+});

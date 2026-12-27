@@ -37,9 +37,13 @@ const unwrapList = payload => {
   return [];
 };
 
+const slugify = value => String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 70);
+
 export function normalizeFixture(item) {
   const match = item?.match || item?.fixture || item || {};
   const cricket = match.cricket || item?.cricket || {};
+  // SportScore's widget list commonly returns home/away as plain strings,
+  // and some list summaries omit a match slug/id entirely.
   const homeObj = pick(match.home, match.home_team, match.teams?.home, match.team_home, {});
   const awayObj = pick(match.away, match.away_team, match.teams?.away, match.team_away, {});
   const homeName = objectName(homeObj);
@@ -50,10 +54,20 @@ export function normalizeFixture(item) {
     homeCricket.runs !== undefined ? `${homeCricket.runs}/${pick(homeCricket.wickets, 0)}` : null, "—");
   const awayScore = pick(match.away_score, match.score?.away, awayObj?.score,
     awayCricket.runs !== undefined ? `${awayCricket.runs}/${pick(awayCricket.wickets, 0)}` : null, "—");
-  const slug = pick(match.slug, match.match_slug, match.match_id, item?.slug, item?.match_slug, item?.match_id, match.id, item?.id, match.fixture_id, item?.fixture_id);
+  const providerId = pick(match.id, item?.id, match.match_id, item?.match_id, match.fixture_id, item?.fixture_id, match.event_id, item?.event_id, null);
+  const providerSlug = pick(match.slug, match.match_slug, item?.slug, item?.match_slug, null);
+  const providerKey = providerId != null ? String(providerId) : providerSlug ? String(providerSlug) : null;
+  const providerKeyType = providerId != null ? "id" : providerSlug ? "slug" : null;
+  const time = pick(match.time, match.start_time, match.date, match.datetime, null);
+  // Keep list-only matches visible even when the provider omits an identifier.
+  // This synthetic key is for React selection only and is NEVER sent upstream.
+  const localKey = `local-${slugify(`${homeName}-${awayName}-${time || match.status || "match"}`) || "match"}`;
+  const slug = providerSlug ? String(providerSlug) : providerId != null ? `id-${slugify(providerId)}` : localKey;
   return {
-    slug: slug ? String(slug) : "",
-    id: pick(match.id, item?.id, null),
+    slug,
+    providerKey,
+    providerKeyType,
+    id: providerId,
     name: `${homeName} vs ${awayName}`,
     home: homeName,
     away: awayName,
@@ -61,7 +75,7 @@ export function normalizeFixture(item) {
     awayScore: String(awayScore),
     status: String(pick(match.status, match.state, match.match_status, "Scheduled")),
     competition: String(pick(match.competition?.name, match.competition, match.league?.name, match.tournament, "Cricket")),
-    time: pick(match.time, match.start_time, match.date, match.datetime, null),
+    time,
     venue: pick(match.venue?.name, match.venue, null)
   };
 }
@@ -131,7 +145,13 @@ export async function getLiveCricket() {
   for (const endpoint of endpointResults) {
     for (const item of unwrapList(endpoint.payload)) {
       const normalized = normalizeFixture(item);
-      if (normalized.slug) bySlug.set(normalized.slug, normalized);
+      // Keep valid team rows even if this provider's summary omits id/slug.
+      if (normalized.home !== "Unknown" || normalized.away !== "Unknown") {
+        const dedupeKey = normalized.providerKey
+          ? `${normalized.providerKeyType}:${normalized.providerKey}`
+          : `${normalized.home}|${normalized.away}|${normalized.time || normalized.status}`;
+        if (!bySlug.has(dedupeKey)) bySlug.set(dedupeKey, normalized);
+      }
     }
   }
   const providerAvailable = endpointResults.some(result => result.payload !== null);
@@ -141,7 +161,13 @@ export async function getLiveCricket() {
     matches,
     checkedAt: new Date().toISOString(),
     providerAvailable,
-    endpointResults: endpointResults.map(({ path, count, error }) => ({ path, count, error })),
+    endpointResults: endpointResults.map(({ path, payload, count, error }) => {
+      const first = unwrapList(payload)[0];
+      return {
+        path, count, error,
+        sampleKeys: first && typeof first === "object" ? Object.keys(first).slice(0, 30) : []
+      };
+    }),
     warning: !providerAvailable
       ? "SportScore could not be reached. You can switch to Demo Match."
       : matches.length === 0
@@ -150,11 +176,16 @@ export async function getLiveCricket() {
   };
 }
 
-export async function getCricketMatch(slug) {
-  const safeSlug = String(slug || "").trim();
-  if (!safeSlug || safeSlug.length > 180 || !/^[a-zA-Z0-9_-]+$/.test(safeSlug)) throw new Error("Invalid match slug");
-  const payload = await getJson(`/api/v1/match/?sport=cricket&slug=${encodeURIComponent(safeSlug)}`, 25_000);
-  return normalizeMatchDetail(payload, { slug: safeSlug });
+export async function getCricketMatch(reference) {
+  const raw = String(reference || "").trim();
+  const [kind, ...parts] = raw.split(":");
+  const value = parts.join(":");
+  if (!["id", "slug"].includes(kind) || !value || value.length > 180 || !/^[a-zA-Z0-9_-]+$/.test(value)) {
+    throw new Error("Invalid provider match reference");
+  }
+  const query = kind === "id" ? `id=${encodeURIComponent(value)}` : `slug=${encodeURIComponent(value)}`;
+  const payload = await getJson(`/api/widget/match/?sport=cricket&${query}`, 25_000);
+  return normalizeMatchDetail(payload, { slug: kind === "slug" ? value : "", id: kind === "id" ? value : null });
 }
 
 export async function checkSportScore() {

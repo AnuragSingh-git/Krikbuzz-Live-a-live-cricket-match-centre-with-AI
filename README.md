@@ -88,3 +88,7 @@ The server caches provider responses briefly and exposes `GET /api/provider/heal
 
 ## Gemini request safeguards
 Set `GEMINI_DAILY_LIMIT` (default 15) and `GEMINI_PER_MINUTE_LIMIT` (default 4). Commentary is requested only once at the end of a completed demo over, and is generated after the ball is saved and broadcast. Chat moderation is a local keyword baseline and does not call Gemini. The counters are process-local and reset on server restart; use a shared quota service for multi-instance production.
+
+### SportScore provider troubleshooting
+
+The SportScore widget match list may return score-summary rows without a provider match ID or slug. Krikbuzz keeps those rows visible using a local UI-only key and does not send that synthetic key to SportScore. Such rows can show the actual score summary, but match-detail/ball-by-ball lookup is only attempted when SportScore supplies a real `id` or `slug`. Run `npm --prefix server run check:provider` to inspect endpoint counts and sample field names.
