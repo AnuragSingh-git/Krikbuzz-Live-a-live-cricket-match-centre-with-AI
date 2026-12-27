@@ -8,11 +8,17 @@ A mobile-first live cricket match centre built with **MongoDB Atlas, Express, Re
 - `/ws?matchId=demo&since=<seq>` sends missed balls in sequence before live events.
 - Always-running demo simulator (default 2.5 seconds between deliveries).
 - Over predictions, unique per user/innings/over, locked after the first ball, scored 10 / 3 / 0.
-- Per-match fan chat, 5 messages / 10 seconds, Gemini moderation with HTTP 422 for blocked messages.
-- Gemini ball commentary runs asynchronously from the delivery pipeline; commentary failure falls back to a safe factual line.
+- Per-match fan chat, 5 messages / 10 seconds, local keyword moderation with HTTP 422 for blocked messages.
+- Gemini commentary is requested once per completed over, after the ball is saved and broadcast; the live score never waits for Gemini. Commentary arrives as a separate WebSocket enrichment event.
+- Gemini calls share a conservative in-process budget (15/day, 4/minute by default); 503 errors pause calls for 60 seconds and daily-quota 429 errors pause calls until the next UTC day.
+- Chat moderation uses a local keyword filter by default so chat activity does not burn Gemini quota.
 - Ask the match uses stored match facts and a strict facts-only Gemini prompt with a refusal fallback.
 - Responsive Tailwind UI, loading/error/empty states, keyboard-operable controls and accessible labels.
 - Optional Redis URL is included as a scale-out extension point.
+
+## Gemini quota settings
+
+Optional server environment settings: `GEMINI_DAILY_LIMIT=15` and `GEMINI_PER_MINUTE_LIMIT=4`. Defaults intentionally stay below a common free-tier limit of 20 requests/day and 5 requests/minute. The counters are process-local (they reset on server restart), so this is a protective development guard, not a distributed quota manager. Use one server instance while testing.
 
 ## Quick start
 1. Create a MongoDB Atlas cluster and database user. Add your IP to Atlas Network Access.

@@ -83,7 +83,14 @@ server.on("upgrade", async (req, socket, head) => {
     try {
       // Register first, then replay. Buffer live events while replay is sent to prevent a gap.
       let replaying = true; const buffer = [];
-      const unsubscribe = eventFor(matchId).on(ball => { if (ball.type === "innings_summary") { if (ws.readyState === 1) ws.send(JSON.stringify(ball)); return; } if (replaying) buffer.push(ball); else if (ws.readyState === 1) ws.send(JSON.stringify({ type: "ball", ...ball })); });
+      const unsubscribe = eventFor(matchId).on(event => {
+        if (event.type === "innings_summary" || event.type === "commentary") {
+          if (ws.readyState === 1) ws.send(JSON.stringify(event));
+          return;
+        }
+        if (replaying) buffer.push(event);
+        else if (ws.readyState === 1) ws.send(JSON.stringify({ type: "ball", ...event }));
+      });
       addClient(matchId, ws);
       const missed = await Ball.find({ matchId, seq: { $gt: since } }).sort({ seq: 1 }).lean();
       for (const b of missed) if (ws.readyState === 1) ws.send(JSON.stringify({ type: "ball", ...b }));
@@ -109,7 +116,9 @@ import("./match.js").then(({ eventFor }) => { eventFor("demo").on(b => { if (b.t
 const { eventFor: ev } = await import("./match.js");
 const originalCreate = createNextBall;
 const interval = Number(process.env.SIMULATOR_INTERVAL_MS) || 2500;
-setInterval(() => originalCreate("demo").catch(e => console.error("Simulator:", e.message)), interval);
 await mongoose.connect(process.env.MONGODB_URI);
 console.log("MongoDB connected");
-server.listen(process.env.PORT || 4000, () => console.log(`Krikbuzz API on ${process.env.PORT || 4000}`));
+server.listen(process.env.PORT || 4000, () => {
+  console.log(`Krikbuzz API on ${process.env.PORT || 4000}`);
+  setInterval(() => originalCreate("demo").catch(e => console.error("Simulator:", e.message)), interval);
+});
