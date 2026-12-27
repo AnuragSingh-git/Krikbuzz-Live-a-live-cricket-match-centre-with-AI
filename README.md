@@ -6,23 +6,20 @@ A mobile-first live cricket match centre built with **MongoDB Atlas, Express, Re
 - JWT signup/login; server-enforced `fan` and `admin` roles. The account matching `ADMIN_EMAIL` is created as admin.
 - Persisted, monotonically sequenced delivery feed; legal-ball over calculation; run rate and score.
 - `/ws?matchId=demo&since=<seq>` sends missed balls in sequence before live events.
-- Always-running demo simulator (default 2.5 seconds between deliveries).
+- Demo simulator (default 2.5 seconds between deliveries), independently switchable with `DEMO_SIMULATOR_ENABLED`.
+- Real cricket mode using SportScore public API: live matches, today's fixtures, match details and available ball-by-ball commentary. Free access needs no API key; show the visible SportScore attribution link.
+- Real match polling: match list about every 60 seconds and selected match details about every 30 seconds; no provider push feed is assumed.
+- Real-match mode is read-only for predictions/chat so demo-generated fan activity cannot be mixed with provider data.
 - Over predictions, unique per user/innings/over, locked after the first ball, scored 10 / 3 / 0.
-- Per-match fan chat, 5 messages / 10 seconds, local keyword moderation with HTTP 422 for blocked messages.
-- Gemini commentary is requested once per completed over, after the ball is saved and broadcast; the live score never waits for Gemini. Commentary arrives as a separate WebSocket enrichment event.
-- Gemini calls share a conservative in-process budget (15/day, 4/minute by default); 503 errors pause calls for 60 seconds and daily-quota 429 errors pause calls until the next UTC day.
-- Chat moderation uses a local keyword filter by default so chat activity does not burn Gemini quota.
+- Per-match fan chat, 5 messages / 10 seconds, with a basic local keyword filter (not AI moderation).
+- Gemini ball commentary runs asynchronously after each completed demo over; commentary failure falls back to a safe factual line. Gemini requests have per-minute and per-day process-local budgets.
 - Ask the match uses stored match facts and a strict facts-only Gemini prompt with a refusal fallback.
 - Responsive Tailwind UI, loading/error/empty states, keyboard-operable controls and accessible labels.
 - Optional Redis URL is included as a scale-out extension point.
 
-## Gemini quota settings
-
-Optional server environment settings: `GEMINI_DAILY_LIMIT=15` and `GEMINI_PER_MINUTE_LIMIT=4`. Defaults intentionally stay below a common free-tier limit of 20 requests/day and 5 requests/minute. The counters are process-local (they reset on server restart), so this is a protective development guard, not a distributed quota manager. Use one server instance while testing.
-
 ## Quick start
 1. Create a MongoDB Atlas cluster and database user. Add your IP to Atlas Network Access.
-2. Copy `.env.example` to `.env` in the project root and fill `MONGODB_URI`, `JWT_SECRET`, `GEMINI_API_KEY`, and `ADMIN_EMAIL`.
+2. Copy `.env.example` to `.env` in the project root and fill `MONGODB_URI`, `JWT_SECRET`, optional `GEMINI_API_KEY`, and `ADMIN_EMAIL`. SportScore requires no API key.
 3. Install dependencies:
    ```bash
    npm install
@@ -34,6 +31,8 @@ Optional server environment settings: `GEMINI_DAILY_LIMIT=15` and `GEMINI_PER_MI
    npm run dev
    ```
 5. Open `http://localhost:5173`. API runs on `http://localhost:4000`.
+6. Select **Real matches** in the header to load provider matches. Select **Demo** to return to the simulator.
+7. To test SportScore from your own machine, run `npm --prefix server run check:provider`.
 
 For deployment, deploy the server as a persistent Node service and the client as a static Vite site. Set `VITE_API_URL` to the API origin for a separate frontend host. Configure `CLIENT_ORIGIN` to the frontend URL. Use a platform that supports WebSocket upgrades. Keep the simulator enabled on exactly one server instance, or use a distributed scheduler/leader lock.
 
@@ -41,6 +40,9 @@ For deployment, deploy the server as a persistent Node service and the client as
 - `GET /api/health`
 - `POST /api/auth/signup` `{email,password,name}`
 - `POST /api/auth/login` `{email,password}`
+- `GET /api/provider/health` — checks whether SportScore can be reached.
+- `GET /api/provider/live` — live matches plus today's fixtures.
+- `GET /api/provider/match/:slug` — selected match details and any available ball-by-ball commentary.
 - `GET /api/matches`
 - `GET /api/matches/:id/balls?since=<seq>`
 - `GET /ws?matchId=<id>&since=<seq>` — JSON `{type:"ball",seq,...}` messages
@@ -77,3 +79,12 @@ Register using the exact email configured in `ADMIN_EMAIL`. All other signups ar
 - Test a blocked abusive message returns 422.
 - Ask a supported question and an unsupported question.
 - Verify mobile layout and browser console.
+
+
+## Real cricket provider
+SportScore is used as the free provider. Its cricket docs list `GET /api/v1/cricket/live/`, `GET /api/v1/fixtures/?sport=cricket&date=YYYY-MM-DD`, and `GET /api/v1/match/?sport=cricket&slug=<slug>`. The provider documents roughly 10,000 requests per day per IP, a 60-second refreshed live list, a 30-second refreshed match detail response, and ball-by-ball coverage for bigger matches only. Keep the visible `Powered by SportScore` link in Real Match mode. There is no push service, so the browser polls; if a match has no ball-by-ball payload, Krikbuzz displays the score but does not invent deliveries. Coverage and uptime are not guaranteed.
+
+The server caches provider responses briefly and exposes `GET /api/provider/health` for a live connectivity check. If provider access fails, users can switch to Demo mode. The demo simulator remains enabled by default; set `DEMO_SIMULATOR_ENABLED=false` to disable it.
+
+## Gemini request safeguards
+Set `GEMINI_DAILY_LIMIT` (default 15) and `GEMINI_PER_MINUTE_LIMIT` (default 4). Commentary is requested only once at the end of a completed demo over, and is generated after the ball is saved and broadcast. Chat moderation is a local keyword baseline and does not call Gemini. The counters are process-local and reset on server restart; use a shared quota service for multi-instance production.

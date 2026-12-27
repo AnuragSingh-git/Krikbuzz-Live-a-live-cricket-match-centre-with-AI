@@ -1,0 +1,27 @@
+import { checkSportScore, getLiveCricket, getCricketMatch } from "../src/providers/sportscore.js";
+
+try {
+  const health = await checkSportScore();
+  console.log("SportScore live-list / fixtures check:", health);
+  const live = await getLiveCricket();
+  console.log(`Matches returned: ${live.matches.length}`);
+  for (const match of live.matches.slice(0, 10)) {
+    console.log(`- ${match.name} | ${match.status} | ${match.homeScore} - ${match.awayScore} | slug=${match.slug}`);
+  }
+  const firstMatch = live.matches.find(match => match.slug);
+  if (firstMatch) {
+    const detail = await getCricketMatch(firstMatch.slug);
+    console.log("Match-detail endpoint check:", {
+      slug: firstMatch.slug,
+      teams: `${detail.match.home} vs ${detail.match.away}`,
+      ballByBallAvailable: detail.ballByBallAvailable,
+      deliveriesReturned: detail.balls.length
+    });
+  } else {
+    console.log("Match-detail endpoint not called: provider returned no match slug to test.");
+  }
+  if (!live.providerAvailable) process.exitCode = 1;
+} catch (error) {
+  console.error("SportScore check failed:", error.message);
+  process.exitCode = 1;
+}

@@ -23,24 +23,20 @@ export async function createNextBall(matchId="demo"){
   const item={matchId,seq:counter.seq,innings,over,ball:ball+1,batter:batters[Math.floor(Math.random()*batters.length)],
     bowler:bowlers[Math.floor(Math.random()*bowlers.length)],runs,extras:extraType?1:0,
     extraType:extraType||undefined,totalRuns:runs+(extraType?1:0),wicket,wicketType:wicket?"caught":undefined,legal};
-  // Persist and publish the delivery immediately. Gemini must never hold up the live score.
-  item.commentary=item.wicket?`${item.batter} is gone! A wicket falls.`:`${item.batter} collects ${item.totalRuns} run(s).`;
   const saved=await Ball.create(item);
   publishBall(saved.toObject());
-
-  // One commentary request per completed over, in the background (not one request per ball).
-  // A later enrichment event updates the already-delivered ball in connected clients.
+  // Gemini is enrichment only: never delay persistence or the live scoreboard.
   if(legal && item.ball===6) {
-    void ballCommentary(item).then(async commentary => {
-      await Ball.updateOne({matchId,seq:item.seq},{$set:{commentary}});
-      eventFor(matchId).emit({type:"commentary",matchId,seq:item.seq,commentary});
-    }).catch(err=>console.error("Commentary enrichment failed:",err.message));
+    ballCommentary(item).then(async commentary => {
+      await Ball.updateOne({ _id: saved._id }, { $set: { commentary } });
+      publishBall({ type: "commentary", matchId, seq: saved.seq, commentary });
+    }).catch(error => console.error("Commentary enrichment failed:", error.message));
     await scorePredictions(matchId,innings,over);
   }
   if(legal && over>=19 && item.ball===6) {
-    const facts=await inningsFacts(matchId,innings);
-    const summary=await inningsSummary(facts);
-    eventFor(matchId).emit({type:"innings_summary",innings,summary});
+    inningsFacts(matchId,innings).then(facts => inningsSummary(facts)).then(summary => {
+      eventFor(matchId).emit({type:"innings_summary",innings,summary});
+    }).catch(error => console.error("Innings summary failed:", error.message));
   }
   return saved;
 }

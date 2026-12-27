@@ -12,10 +12,23 @@ import { User, Ball, Prediction, Chat } from "./models.js";
 import { auth, adminOnly, signToken } from "./auth.js";
 import { eventFor, createNextBall, matchSnapshot, scorePredictions, inningsFacts } from "./match.js";
 import { moderateChat, groundedAnswer } from "./ai.js";
+import { getLiveCricket, getCricketMatch, checkSportScore } from "./providers/sportscore.js";
 
 const app = express(), server = http.createServer(app);
 app.use(helmet()); app.use(cors({ origin: process.env.CLIENT_ORIGIN?.split(",") || true })); app.use(express.json({ limit: "30kb" }));
 app.get("/api/health", (_, res) => res.json({ status: "ok" }));
+app.get("/api/provider/health", async (_req, res) => {
+  try { res.json(await checkSportScore()); }
+  catch (error) { res.status(502).json({ provider: "SportScore", providerAvailable: false, error: error.message }); }
+});
+app.get("/api/provider/live", async (_req, res) => {
+  try { res.set("Cache-Control", "public, max-age=30"); res.json(await getLiveCricket()); }
+  catch (error) { res.status(502).json({ provider: "SportScore", providerAvailable: false, matches: [], warning: error.message }); }
+});
+app.get("/api/provider/match/:slug", async (req, res) => {
+  try { res.set("Cache-Control", "public, max-age=20"); res.json(await getCricketMatch(req.params.slug)); }
+  catch (error) { res.status(502).json({ provider: "SportScore", error: error.message }); }
+});
 app.post("/api/auth/signup", async (req, res) => {
   try {
     const { email, password, name } = req.body || {}; if (!email || !password || !name || password.length < 8) return res.status(400).json({ error: "Name, email and password (8+ chars) are required" });
@@ -83,14 +96,7 @@ server.on("upgrade", async (req, socket, head) => {
     try {
       // Register first, then replay. Buffer live events while replay is sent to prevent a gap.
       let replaying = true; const buffer = [];
-      const unsubscribe = eventFor(matchId).on(event => {
-        if (event.type === "innings_summary" || event.type === "commentary") {
-          if (ws.readyState === 1) ws.send(JSON.stringify(event));
-          return;
-        }
-        if (replaying) buffer.push(event);
-        else if (ws.readyState === 1) ws.send(JSON.stringify({ type: "ball", ...event }));
-      });
+      const unsubscribe = eventFor(matchId).on(ball => { if (ball.type === "innings_summary") { if (ws.readyState === 1) ws.send(JSON.stringify(ball)); return; } if (replaying) buffer.push(ball); else if (ws.readyState === 1) ws.send(JSON.stringify({ type: "ball", ...ball })); });
       addClient(matchId, ws);
       const missed = await Ball.find({ matchId, seq: { $gt: since } }).sort({ seq: 1 }).lean();
       for (const b of missed) if (ws.readyState === 1) ws.send(JSON.stringify({ type: "ball", ...b }));
@@ -118,7 +124,10 @@ const originalCreate = createNextBall;
 const interval = Number(process.env.SIMULATOR_INTERVAL_MS) || 2500;
 await mongoose.connect(process.env.MONGODB_URI);
 console.log("MongoDB connected");
-server.listen(process.env.PORT || 4000, () => {
-  console.log(`Krikbuzz API on ${process.env.PORT || 4000}`);
+if (process.env.DEMO_SIMULATOR_ENABLED !== "false") {
   setInterval(() => originalCreate("demo").catch(e => console.error("Simulator:", e.message)), interval);
-});
+  console.log(`Demo simulator enabled (${interval}ms interval)`);
+} else {
+  console.log("Demo simulator disabled by DEMO_SIMULATOR_ENABLED=false");
+}
+server.listen(process.env.PORT || 4000, () => console.log(`Krikbuzz API on ${process.env.PORT || 4000}`));
