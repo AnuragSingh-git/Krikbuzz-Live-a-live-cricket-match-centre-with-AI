@@ -92,3 +92,15 @@ Set `GEMINI_DAILY_LIMIT` (default 15) and `GEMINI_PER_MINUTE_LIMIT` (default 4).
 ### SportScore provider troubleshooting
 
 The SportScore widget match list may return score-summary rows without a provider match ID or slug. Krikbuzz keeps those rows visible using a local UI-only key and does not send that synthetic key to SportScore. Such rows can show the actual score summary, but match-detail/ball-by-ball lookup is only attempted when SportScore supplies a real `id` or `slug`. Run `npm --prefix server run check:provider` to inspect endpoint counts and sample field names.
+
+
+## Real-feed reliability update (v5)
+
+- SportScore match-list `url` values are now parsed for a provider match slug when the summary omits `id` and `slug`.
+- Match detail retrieval uses the documented `/api/v1/match/` alias and requests the provider's actual match slug.
+- Match details preserve cricket scorecard data and normalize available `cricket_commentary` deliveries.
+- Real-match top-scorer answers are calculated from actual normalized deliveries or batting scorecard rows. If the provider supplies neither, the API explicitly reports that the statistic is unavailable instead of inventing it.
+- Real-match centre layout now follows the demo's two-column pattern: commentary / leaderboard / predictions on the left, fan zone and Ask the Match on the right.
+- SportScore attribution is visible in the real-match view.
+
+Provider coverage note: SportScore documents ball-by-ball data for bigger matches, not every club/domestic match. The app only shows actual provider deliveries; summary-only matches will say that commentary is unavailable.

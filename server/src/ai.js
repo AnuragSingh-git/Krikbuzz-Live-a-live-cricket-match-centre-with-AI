@@ -53,9 +53,10 @@ export async function moderateChat(text){
 }
 export async function groundedAnswer(question,facts){
   if(!facts || !Object.keys(facts).length) return "I don't have enough recorded match data to answer that yet.";
+  const fallback = `I can confirm ${facts.teams || "the selected match"}. The provider lists ${facts.homeScore || "no home score"} and ${facts.awayScore || "no away score"} (${facts.status || "status not supplied"}). I don't have enough verified detail in the feed to answer that specific question.`;
   return generate(
-    `Answer the fan's question in one or two sentences using ONLY the JSON facts below. If the facts do not contain the answer, say: "I don't have that information in the recorded match data." Never calculate or invent unsupported stats.\nFacts: ${JSON.stringify(facts)}\nQuestion: ${question}`,
-    "I don't have that information in the recorded match data."
+    `You are Krikbuzz, a concise cricket match assistant. Answer the fan in plain, natural language in 1-3 sentences. Use ONLY the JSON facts below. Prefer the exact score/status/team/player facts when relevant. Do not infer player names, top scorers, wickets, overs, outcomes, or statistics. If a fact is absent, clearly say the provider has not supplied it. Never mention internal JSON or model limitations.\nVerified match facts: ${JSON.stringify(facts)}\nFan question: ${question}`,
+    fallback
   );
 }
 export async function inningsSummary(facts){

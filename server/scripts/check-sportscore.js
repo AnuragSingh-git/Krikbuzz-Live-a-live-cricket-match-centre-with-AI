@@ -14,9 +14,9 @@ try {
     console.log("No rows were normalized. Endpoint sample keys (send these diagnostics if this repeats):");
     for (const endpoint of live.endpointResults || []) console.log(`- ${endpoint.path}:`, endpoint.sampleKeys || []);
   }
-  const firstMatch = live.matches.find(match => match.slug);
+  const firstMatch = live.matches.find(match => match.providerKey && match.providerKeyType);
   if (firstMatch) {
-    const detail = await getCricketMatch(firstMatch.slug);
+    const detail = await getCricketMatch(`${firstMatch.providerKeyType}:${firstMatch.providerKey}`);
     console.log("Match-detail endpoint check:", {
       slug: firstMatch.slug,
       teams: `${detail.match.home} vs ${detail.match.away}`,
@@ -24,7 +24,7 @@ try {
       deliveriesReturned: detail.balls.length
     });
   } else {
-    console.log("Match-detail endpoint not called: provider returned no match slug to test.");
+    console.log("Match-detail endpoint not called: the returned summaries contain no upstream match ID/slug. Summary-only match selection and match Q&A remain available.");
   }
   if (!live.providerAvailable) process.exitCode = 1;
 } catch (error) {

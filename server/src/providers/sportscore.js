@@ -24,6 +24,15 @@ async function getJson(path, ttlMs = 30_000) {
 }
 
 const pick = (...values) => values.find(v => v !== undefined && v !== null && v !== "");
+const cleanText = (value, fallback = null) => {
+  if (value === undefined || value === null) return fallback;
+  const text = typeof value === "object"
+    ? pick(value.name, value.full_name, value.short_name, value.title, value.display_name)
+    : value;
+  if (text === undefined || text === null) return fallback;
+  const normalized = String(text).trim();
+  return !normalized || /^(undefined|null)$/i.test(normalized) ? fallback : normalized;
+};
 const objectName = value => typeof value === "string" ? value : pick(value?.name, value?.short_name, value?.title, "Unknown");
 const unwrapList = payload => {
   if (Array.isArray(payload)) return payload;
@@ -39,6 +48,24 @@ const unwrapList = payload => {
 
 const slugify = value => String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 70);
 
+function providerReferenceFromUrl(value) {
+  if (!value || typeof value !== "string") return null;
+  try {
+    const url = new URL(value, BASE_URL);
+    const queryId = url.searchParams.get("id");
+    const querySlug = url.searchParams.get("slug");
+    if (queryId) return { key: queryId, type: "id" };
+    if (querySlug) return { key: querySlug, type: "slug" };
+    const parts = url.pathname.split("/").filter(Boolean);
+    // SportScore match URLs generally end in the stable match slug/id.
+    const candidate = parts.at(-1);
+    if (candidate && !["cricket", "match", "matches", "live"].includes(candidate.toLowerCase())) {
+      return { key: candidate, type: "slug" };
+    }
+  } catch { /* Ignore malformed provider URLs. */ }
+  return null;
+}
+
 export function normalizeFixture(item) {
   const match = item?.match || item?.fixture || item || {};
   const cricket = match.cricket || item?.cricket || {};
@@ -50,14 +77,17 @@ export function normalizeFixture(item) {
   const awayName = objectName(awayObj);
   const homeCricket = cricket.home || {};
   const awayCricket = cricket.away || {};
-  const homeScore = pick(match.home_score, match.score?.home, homeObj?.score,
+  const homeScore = pick(match.home_score, match.home_score_text, match.home_innings?.score,
+    match.score?.home, homeObj?.score,
     homeCricket.runs !== undefined ? `${homeCricket.runs}/${pick(homeCricket.wickets, 0)}` : null, "—");
-  const awayScore = pick(match.away_score, match.score?.away, awayObj?.score,
+  const awayScore = pick(match.away_score, match.away_score_text, match.away_innings?.score,
+    match.score?.away, awayObj?.score,
     awayCricket.runs !== undefined ? `${awayCricket.runs}/${pick(awayCricket.wickets, 0)}` : null, "—");
   const providerId = pick(match.id, item?.id, match.match_id, item?.match_id, match.fixture_id, item?.fixture_id, match.event_id, item?.event_id, null);
   const providerSlug = pick(match.slug, match.match_slug, item?.slug, item?.match_slug, null);
-  const providerKey = providerId != null ? String(providerId) : providerSlug ? String(providerSlug) : null;
-  const providerKeyType = providerId != null ? "id" : providerSlug ? "slug" : null;
+  const urlReference = providerReferenceFromUrl(pick(match.url, item?.url, match.match_url, item?.match_url, null));
+  const providerKey = providerId != null ? String(providerId) : providerSlug ? String(providerSlug) : urlReference?.key || null;
+  const providerKeyType = providerId != null ? "id" : providerSlug ? "slug" : urlReference?.type || null;
   const time = pick(match.time, match.start_time, match.date, match.datetime, null);
   // Keep list-only matches visible even when the provider omits an identifier.
   // This synthetic key is for React selection only and is NEVER sent upstream.
@@ -73,10 +103,14 @@ export function normalizeFixture(item) {
     away: awayName,
     homeScore: String(homeScore),
     awayScore: String(awayScore),
-    status: String(pick(match.status, match.state, match.match_status, "Scheduled")),
+    status: String(pick(match.status_text, match.status, match.state, match.match_status, "Scheduled")),
+    result: String(pick(match.result_text, match.winner, "")),
     competition: String(pick(match.competition?.name, match.competition, match.league?.name, match.tournament, "Cricket")),
     time,
-    venue: pick(match.venue?.name, match.venue, null)
+    venue: pick(match.venue?.name, match.venue, null),
+    homeLogo: pick(match.home_logo, homeObj?.logo, null),
+    awayLogo: pick(match.away_logo, awayObj?.logo, null),
+    providerUrl: pick(match.url, item?.url, null)
   };
 }
 
@@ -85,6 +119,23 @@ function isLegal(ball) {
   if (typeof ball.is_legal === "boolean") return ball.is_legal;
   const extras = ball.extras || {};
   return !(ball.wide || ball.no_ball || ball.noball || extras.wide || extras.no_ball || extras.noballs);
+}
+
+function parseOverAndBall(overValue, ballValue, index) {
+  // Some feeds encode cricket notation as a decimal-looking string, e.g. "13.4".
+  // It is notation (13 overs, ball 4), not a decimal over count.
+  const notation = typeof overValue === "string" ? overValue.match(/^(\d+)\.(\d)$/) : null;
+  if (notation) return { over: Number(notation[1]), ball: Number(ballValue ?? notation[2]) };
+  if (typeof overValue === "number" && !Number.isInteger(overValue)) {
+    const whole = Math.floor(overValue);
+    const fraction = Math.round((overValue - whole) * 10);
+    if (fraction >= 1 && fraction <= 6) return { over: whole, ball: Number(ballValue ?? fraction) };
+  }
+  return { over: Number(overValue ?? 0) || 0, ball: Number(ballValue ?? (index + 1)) || (index + 1) };
+}
+
+export function hasDeliveryContext(ball) {
+  return Boolean(cleanText(ball?.commentary) || cleanText(ball?.batter) || cleanText(ball?.bowler) || ball?.wicket);
 }
 
 export function normalizeMatchDetail(payload, fallback = {}) {
@@ -100,26 +151,40 @@ export function normalizeMatchDetail(payload, fallback = {}) {
       for (const delivery of deliveries) {
         const extrasValue = delivery.extras;
         const extras = typeof extrasValue === "number" ? extrasValue : Number(pick(extrasValue?.total, delivery.extra_runs, 0)) || 0;
-        const runs = Number(pick(delivery.batter_runs, delivery.off_bat, delivery.runs, 0)) || 0;
-        const totalRuns = Number(pick(delivery.total_runs, delivery.total, runs + extras)) || 0;
-        const wicket = Boolean(pick(delivery.wicket, delivery.is_wicket, delivery.dismissal, false));
+        const runsValue = pick(delivery.batter_runs, delivery.off_bat, delivery.runs, 0);
+        const runs = Number(typeof runsValue === "object" ? pick(runsValue?.batter, runsValue?.off_bat, runsValue?.total, 0) : runsValue) || 0;
+        const totalValue = pick(delivery.total_runs, delivery.total, null);
+        const totalRuns = totalValue == null ? runs + extras : (Number(totalValue) || 0);
+        const wicketValue = pick(delivery.wicket, delivery.is_wicket, delivery.dismissal, false);
+        const wicket = wicketValue === true || (typeof wicketValue === "object" && wicketValue !== null) || /^(1|true|yes|wicket)$/i.test(String(wicketValue));
+        const notation = parseOverAndBall(pick(overGroup.over, overGroup.over_number, 0),
+          pick(delivery.ball, delivery.ball_number, null), deliveries.indexOf(delivery));
         balls.push({
           seq: balls.length + 1,
           innings: Number(pick(inning.inning, inning.number, 1)),
-          over: Number(pick(overGroup.over, overGroup.over_number, 0)),
-          ball: Number(pick(delivery.ball, delivery.ball_number, deliveries.indexOf(delivery) + 1)),
-          batter: String(pick(delivery.batter, delivery.striker, delivery.batsman, "Batter")),
-          bowler: String(pick(delivery.bowler, delivery.bowler_name, "Bowler")),
+          over: notation.over,
+          ball: notation.ball,
+          // Player fields vary across SportScore competitions. Keep missing names
+          // null rather than rendering literal "undefined" or inventing a player.
+          batter: cleanText(pick(delivery.batter, delivery.striker, delivery.batsman,
+            delivery.batter_name, delivery.striker_name, delivery.batsman_name,
+            delivery.batter?.name, delivery.striker?.name)),
+          bowler: cleanText(pick(delivery.bowler, delivery.bowler_name, delivery.bowler?.name)),
           runs, extras, totalRuns, wicket,
           wicketType: pick(delivery.wicket_type, delivery.dismissal_type, null),
           legal: isLegal(delivery),
-          commentary: String(pick(delivery.commentary, delivery.description, "")),
+          commentary: cleanText(pick(delivery.commentary, delivery.description, delivery.text), ""),
           team: inning.team || null
         });
       }
     }
   }
-  return { match: base, balls, innings, ballByBallAvailable: balls.length > 0 };
+  const scorecard = pick(match.cricket_scorecard, match.scorecard, match.cricket?.scorecard, match.cricket, payload?.cricket_scorecard, payload?.scorecard, null);
+  const contextualBalls = balls.filter(hasDeliveryContext);
+  return { match: base, balls, contextualBalls, innings, scorecard,
+    ballByBallAvailable: contextualBalls.length > 0,
+    rawDeliveryCount: balls.length,
+    uncontextualizedDeliveryCount: balls.length - contextualBalls.length };
 }
 
 export async function getLiveCricket() {
@@ -184,8 +249,19 @@ export async function getCricketMatch(reference) {
     throw new Error("Invalid provider match reference");
   }
   const query = kind === "id" ? `id=${encodeURIComponent(value)}` : `slug=${encodeURIComponent(value)}`;
-  const payload = await getJson(`/api/widget/match/?sport=cricket&${query}`, 25_000);
+  const payload = await getJson(`/api/v1/match/?sport=cricket&${query}`, 25_000);
   return normalizeMatchDetail(payload, { slug: kind === "slug" ? value : "", id: kind === "id" ? value : null });
+}
+
+export async function getCricketMatchByUiSlug(uiSlug) {
+  const live = await getLiveCricket();
+  const match = live.matches.find(item => item.slug === uiSlug);
+  if (!match) throw new Error("This match is no longer in the provider match list. Refresh and select it again.");
+  if (!match.providerKey || !match.providerKeyType) {
+    return { match, balls: [], contextualBalls: [], innings: [], ballByBallAvailable: false, summaryOnly: true, rawDeliveryCount: 0, uncontextualizedDeliveryCount: 0 };
+  }
+  const detail = await getCricketMatch(`${match.providerKeyType}:${match.providerKey}`);
+  return { ...detail, match: { ...match, ...detail.match }, summaryOnly: !detail.ballByBallAvailable };
 }
 
 export async function checkSportScore() {
