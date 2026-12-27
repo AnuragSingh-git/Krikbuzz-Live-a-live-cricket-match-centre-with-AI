@@ -4,7 +4,9 @@ try {
   const health = await checkSportScore();
   console.log("SportScore live-list / fixtures check:", health);
   const live = await getLiveCricket();
+  console.log("Endpoint diagnostics:", live.endpointResults || []);
   console.log(`Matches returned: ${live.matches.length}`);
+  if (live.warning) console.log("Provider warning:", live.warning);
   for (const match of live.matches.slice(0, 10)) {
     console.log(`- ${match.name} | ${match.status} | ${match.homeScore} - ${match.awayScore} | slug=${match.slug}`);
   }

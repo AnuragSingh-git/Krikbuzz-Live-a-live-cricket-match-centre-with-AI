@@ -27,7 +27,11 @@ const pick = (...values) => values.find(v => v !== undefined && v !== null && v 
 const objectName = value => typeof value === "string" ? value : pick(value?.name, value?.short_name, value?.title, "Unknown");
 const unwrapList = payload => {
   if (Array.isArray(payload)) return payload;
-  for (const value of [payload?.matches, payload?.fixtures, payload?.data?.matches, payload?.data?.fixtures, payload?.data, payload?.results]) {
+  for (const value of [
+    payload?.matches, payload?.fixtures, payload?.results, payload?.events,
+    payload?.data?.matches, payload?.data?.fixtures, payload?.data?.results,
+    payload?.data?.events, payload?.data
+  ]) {
     if (Array.isArray(value)) return value;
   }
   return [];
@@ -46,7 +50,7 @@ export function normalizeFixture(item) {
     homeCricket.runs !== undefined ? `${homeCricket.runs}/${pick(homeCricket.wickets, 0)}` : null, "—");
   const awayScore = pick(match.away_score, match.score?.away, awayObj?.score,
     awayCricket.runs !== undefined ? `${awayCricket.runs}/${pick(awayCricket.wickets, 0)}` : null, "—");
-  const slug = pick(match.slug, match.match_slug, item?.slug, match.id, item?.id, match.fixture_id);
+  const slug = pick(match.slug, match.match_slug, match.match_id, item?.slug, item?.match_slug, item?.match_id, match.id, item?.id, match.fixture_id, item?.fixture_id);
   return {
     slug: slug ? String(slug) : "",
     id: pick(match.id, item?.id, null),
@@ -106,28 +110,43 @@ export function normalizeMatchDetail(payload, fallback = {}) {
 
 export async function getLiveCricket() {
   const errors = [];
+  // SportScore's current developer portal documents /api/widget/matches/ as
+  // the general live/recent matches endpoint. Keep the v1 endpoints as
+  // fallbacks because the cricket-specific page still documents them.
   const paths = [
+    "/api/widget/matches/?sport=cricket&limit=50",
     "/api/v1/cricket/live/",
     `/api/v1/fixtures/?sport=cricket&date=${new Date().toISOString().slice(0, 10)}`
   ];
-  const results = await Promise.all(paths.map(async path => {
-    try { return await getJson(path, 30_000); }
-    catch (error) { errors.push(`${path}: ${error.message}`); return null; }
+  const endpointResults = await Promise.all(paths.map(async path => {
+    try {
+      const payload = await getJson(path, 30_000);
+      return { path, payload, count: unwrapList(payload).length, error: null };
+    } catch (error) {
+      errors.push(`${path}: ${error.message}`);
+      return { path, payload: null, count: 0, error: error.message };
+    }
   }));
   const bySlug = new Map();
-  for (const result of results) {
-    if (!result) continue;
-    for (const item of unwrapList(result)) {
+  for (const endpoint of endpointResults) {
+    for (const item of unwrapList(endpoint.payload)) {
       const normalized = normalizeFixture(item);
       if (normalized.slug) bySlug.set(normalized.slug, normalized);
     }
   }
+  const providerAvailable = endpointResults.some(result => result.payload !== null);
+  const matches = [...bySlug.values()];
   return {
     provider: "SportScore",
-    matches: [...bySlug.values()],
+    matches,
     checkedAt: new Date().toISOString(),
-    providerAvailable: results.some(Boolean),
-    warning: errors.length && !results.some(Boolean) ? "SportScore could not be reached. You can switch to Demo Match." : null
+    providerAvailable,
+    endpointResults: endpointResults.map(({ path, count, error }) => ({ path, count, error })),
+    warning: !providerAvailable
+      ? "SportScore could not be reached. You can switch to Demo Match."
+      : matches.length === 0
+        ? "SportScore responded, but no match records were recognized. Check endpoint response shape or current coverage; Demo Match remains available."
+        : errors.length ? "Some SportScore endpoints were unavailable; results may be partial." : null
   };
 }
 

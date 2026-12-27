@@ -38,3 +38,21 @@ test("normalizes commentary balls without inventing unavailable details", () => 
   assert.equal(result.balls[1].legal, false);
   assert.equal(result.ballByBallAvailable, true);
 });
+
+
+test("normalizes current widget-style match envelopes", () => {
+  const result = normalizeFixture({
+    id: "match-123",
+    match: {
+      slug: "india-vs-australia",
+      home: "India",
+      away: "Australia",
+      home_score: "120/3",
+      away_score: "—",
+      status: "live"
+    }
+  });
+  assert.equal(result.slug, "india-vs-australia");
+  assert.equal(result.name, "India vs Australia");
+  assert.equal(result.status, "live");
+});
