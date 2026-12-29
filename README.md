@@ -9,7 +9,7 @@ A mobile-first live cricket match centre built with **MongoDB Atlas, Express, Re
 - Demo simulator (default 2.5 seconds between deliveries), independently switchable with `DEMO_SIMULATOR_ENABLED`.
 - Real cricket mode using SportScore public API: live matches, today's fixtures, match details and available ball-by-ball commentary. Free access needs no API key; show the visible SportScore attribution link.
 - Real match polling: match list about every 60 seconds and selected match details about every 30 seconds; no provider push feed is assumed.
-- Real-match mode is read-only for predictions/chat so demo-generated fan activity cannot be mixed with provider data.
+- Real-match mode is read-only for predictions/chat so demo generated fan activity cannot be mixed with provider data.
 - Over predictions, unique per user/innings/over, locked after the first ball, scored 10 / 3 / 0.
 - Per-match fan chat, 5 messages / 10 seconds, with a basic local keyword filter (not AI moderation).
 - Gemini ball commentary runs asynchronously after each completed demo over; commentary failure falls back to a safe factual line. Gemini requests have per-minute and per-day process-local budgets.
