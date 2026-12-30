@@ -15,7 +15,7 @@ A mobile-first live cricket match centre built with **MongoDB Atlas, Express, Re
 - Gemini ball commentary runs asynchronously after each completed demo over; commentary failure falls back to a safe factual line. Gemini requests have per-minute and per-day process-local budgets.
 - Ask the match uses stored match facts and a strict facts only Gemini prompt with a refusal fallback.
 - Responsive Tailwind UI, loading/error/empty states, keyboard-operable controls and accessible labels.
-- Optional Redis URL is included as a scale-out extension point.
+- Optional Redis URL is included as a scale-out extension points.
 
 ## Quick start
 1. Create a MongoDB Atlas cluster and database user. Add your IP to Atlas Network Access.
