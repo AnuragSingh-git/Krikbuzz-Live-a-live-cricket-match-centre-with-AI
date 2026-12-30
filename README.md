@@ -65,7 +65,7 @@ Register using the exact email configured in `ADMIN_EMAIL`. All other signups ar
 - Prediction scoring currently evaluates an over when its sixth legal delivery is saved. A production implementation should handle innings end/abandoned overs and define whether wides/no-balls extend the over.
 
 ## Walkthrough: explain these clearly
-1. **Reconnect:** client stores `lastSeq`; reconnects with `since`; server subscribes to live events first, buffers while it queries Mongo for missed balls, sends replay sorted by `seq`, then flushes buffered newer events. This avoids the classic query-then-subscribe gap.
+1. **Reconnect:** client stores `lastSeq`; reconnects with `since`; server subscribes to live events first, buffers while it queries Mongo for missed balls, sends replay sorted by `seq`, then flushes buffered newer events. This avoids the classic query then-subscribe gap.
 2. **Grounded AI:** ask endpoint builds facts from persisted balls, passes only those facts to Gemini, explicitly forbids unsupported numbers, and has a refusal fallback. For stronger guarantees, use deterministic intent-to-query handlers for each supported question and only use Gemini to phrase the result.
 3. **100k fans:** one Node process and one Mongo connection will bottleneck. Use stateless API replicas, Redis/NATS pub-sub, a horizontally scaled WS gateway, sticky connections only if needed, Redis-backed rate limits, a single simulator/worker, indexes, connection limits, backpressure, and load tests.
 4. **AI latency:** ball persistence and socket delivery must never await Gemini. Commentary should be generated in a background worker and sent as a separate enrichment event.
