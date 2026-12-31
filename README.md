@@ -103,4 +103,4 @@ The SportScore widget match list may return score-summary rows without a provide
 - Real-match centre layout now follows the demo's two-column pattern: commentary / leaderboard / predictions on the left, fan zone and Ask the Match on the right.
 - SportScore attribution is visible in the real-match view.
 
-Provider coverage note: SportScore documents ball-by-ball data for bigger matches, not every club/domestic match. The app only shows actual provider deliveries; summary-only matches will say that commentary is unavailable.
+Provider coverage note: SportScore documents ball-by-ball data for bigger matches, not every club/domestic match. The app only shows actual provider deliveries; summary only matches will say that commentary is unavailable.
