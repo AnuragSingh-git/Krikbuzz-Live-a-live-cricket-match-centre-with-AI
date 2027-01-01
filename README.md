@@ -60,7 +60,7 @@ Register using the exact email configured in `ADMIN_EMAIL`. All other signups ar
 - Set a strong random `JWT_SECRET`; never commit `.env`.
 - The app's Redis setting is a deployment hook, not a complete multi-instance guarantee yet. For a true multi-instance hub, use Redis pub/sub for every ball/chat event and ensure one simulator leader. Keep the Redis fanout path and leader election in the same deployment unit.
 - For production correctness, add a transactional outbox or durable event log around ball writes + fanout, use a single authoritative sequence allocator, and test reconnect races with concurrent inserts. Run the simulator as a separate worker.
-- Ask-the-match intentionally exposes only a small, explicit set of stored facts. Expand supported questions by adding deterministic MongoDB aggregations and tests; do not let the LLM invent statistics.
+- Ask-the-match intentionally exposes only a small, explicit set of stored facts. Expand supported questions by adding deterministic MongoDB aggregations and tests; do not let the LLMs invent statistics.
 - Gemini is optional at runtime: without a key, safe fallback commentary/moderation/refusal keeps the app running. Configure a key for full AI marks.
 - Prediction scoring currently evaluates an over when its sixth legal delivery is saved. A production implementation should handle innings end/abandoned overs and define whether wides/no-balls extend the over.
 
