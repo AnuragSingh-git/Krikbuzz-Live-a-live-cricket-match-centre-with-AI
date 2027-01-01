@@ -14,7 +14,7 @@ A mobile-first live cricket match centre built with **MongoDB Atlas, Express, Re
 - Per-match fan chat, 5 messages / 10 seconds, with a basic local keyword filter (not AI moderation).
 - Gemini ball commentary runs asynchronously after each completed demo over; commentary failure falls back to a safe factual line. Gemini requests have per-minute and per-day process-local budgets.
 - Ask the match uses stored match facts and a strict facts only Gemini prompt with a refusal fallback.
-- Responsive Tailwind UI, loading/error/empty states, keyboard-operable controls and accessible labels.
+- Responsive Tailwind UIs, loading/error/empty states, keyboard-operable controls and accessible labels.
 - Optional Redis URL is included as scale-out extension points.
 
 ## Quick start
